@@ -295,14 +295,14 @@ const app = initializeApp(firebaseConfig);
 const db = getFirestore(app);
 const auth = getAuth(app);
 
-let currentUserId = null;
-let tasks = [];
-let habits = [];
-let scoreLog = {};
-let taskFilter = 'all';
-let catFilter = 'all';
-const ICONS = ['📖','🏃','💧','🧘','🥗','💤','✍️','🙏','🏋️','🎧','☕','🚭','🧹','💰','📱'];
-let pickedIcon = ICONS[0];
+window.currentUserId = null;
+window.tasks = [];
+window.habits = [];
+window.scoreLog = {};
+window.taskFilter = 'all';
+window.catFilter = 'all';
+window.ICONS = ['📖','🏃','💧','🧘','🥗','💤','✍️','🙏','🏋️','🎧','☕','🚭','🧹','💰','📱'];
+window.pickedIcon = window.ICONS[0];
 
 // دالة مساعدة لتحميل من localStorage كاحتياطي
 const DB = {
@@ -312,11 +312,12 @@ const DB = {
 
 // تسجيل دخول مجهول وتحميل البيانات
 signInAnonymously(auth).then(userCredential => {
-  currentUserId = userCredential.user.uid;
+  window.currentUserId = userCredential.user.uid;
+  console.log('تم تسجيل الدخول:', window.currentUserId);
   initializeFirestore();
 }).catch(error => {
   console.error('خطأ في المصادقة:', error);
-  toast('⚠️ خطأ في الاتصال. جاري استخدام البيانات المحلية');
+  window.toast('⚠️ خطأ في الاتصال. جاري استخدام البيانات المحلية');
   loadLocalData();
 });
 
@@ -357,39 +358,39 @@ document.querySelectorAll('#catFilters .f').forEach(f=>f.onclick=()=>{
 });
 
 /* ---------- theme ---------- */
-function applyTheme(t){
+window.applyTheme = function(t){
   document.documentElement.setAttribute('data-theme',t);
   document.getElementById('themeBtn').textContent = t==='dark' ? '☀️' : '🌙';
   DB.save('mt_theme',t);
 }
-function toggleTheme(){
+window.toggleTheme = function(){
   const cur=document.documentElement.getAttribute('data-theme')||'dark';
-  applyTheme(cur==='dark'?'light':'dark');
+  window.applyTheme(cur==='dark'?'light':'dark');
 }
-applyTheme(DB.load('mt_theme','dark'));
+window.applyTheme(DB.load('mt_theme','dark'));
 
 /* ---------- toast ---------- */
-function toast(msg){const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),1800)}
+window.toast = function(msg){const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),1800)}
 
 /* ---------- score helpers ---------- */
-async function addScore(pts){
+window.addScore = async function(pts){
   const k = todayKey();
-  const newScore = (scoreLog[k]||0)+pts;
+  const newScore = (window.scoreLog[k]||0)+pts;
   try {
-    const scoreRef = doc(db, 'scores', currentUserId);
-    scoreLog[k] = newScore;
+    const scoreRef = doc(db, 'scores', window.currentUserId);
+    window.scoreLog[k] = newScore;
     await updateDoc(scoreRef, { [k]: newScore }).catch(() => {
       return addDoc(collection(db, 'scores'), {
-        userId: currentUserId,
+        userId: window.currentUserId,
         [k]: newScore
       });
     });
   } catch(e) {
-    scoreLog[k] = newScore;
+    window.scoreLog[k] = newScore;
     console.error('خطأ في تحديث النقاط:', e);
   }
 }
-function totalScore(){return Object.values(scoreLog).reduce((a,b)=>a+b,0)}
+window.totalScore = function(){return Object.values(window.scoreLog).reduce((a,b)=>a+b,0)}
 
 function loadScoreLogRealtime() {
   try {
@@ -414,12 +415,12 @@ function loadScoreLogRealtime() {
 }
 
 /* ---------- TASKS ---------- */
-async function addTask() {
+window.addTask = async function() {
   const title = document.getElementById('taskTitle').value.trim();
-  if(!title) { toast('اكتب عنوان المهمة'); return }
+  if(!title) { window.toast('اكتب عنوان المهمة'); return }
   try {
     const task = {
-      userId: currentUserId,
+      userId: window.currentUserId,
       title,
       prio: document.getElementById('taskPrio').value,
       due: document.getElementById('taskDue').value,
@@ -430,52 +431,52 @@ async function addTask() {
     await addDoc(collection(db, 'tasks'), task);
     document.getElementById('taskTitle').value = '';
     document.getElementById('taskDue').value = '';
-    toast('✅ تمت الإضافة');
+    window.toast('✅ تمت الإضافة');
   } catch(e) {
     console.error('خطأ في إضافة المهمة:', e);
-    toast('⚠️ خطأ في الإضافة');
+    window.toast('⚠️ خطأ في الإضافة');
   }
 }
 
-async function toggleTask(id) {
+window.toggleTask = async function(id) {
   try {
     const taskRef = doc(db, 'tasks', id);
-    const task = tasks.find(x => x.id === id);
+    const task = window.tasks.find(x => x.id === id);
     if(!task) return;
     const newDone = !task.done;
     await updateDoc(taskRef, { done: newDone });
     if(newDone) {
       const p = {high: 15, mid: 10, low: 5}[task.prio];
-      addScore(p);
-      toast('⭐ +' + p + ' نقطة');
+      window.addScore(p);
+      window.toast('⭐ +' + p + ' نقطة');
     } else {
       const p = {high: 15, mid: 10, low: 5}[task.prio];
-      addScore(-p);
+      window.addScore(-p);
     }
   } catch(e) {
     console.error('خطأ في تحديث المهمة:', e);
   }
 }
 
-async function delTask(id) {
+window.delTask = async function(id) {
   try {
     await deleteDoc(doc(db, 'tasks', id));
   } catch(e) {
     console.error('خطأ في حذف المهمة:', e);
-    toast('⚠️ خطأ في الحذف');
+    window.toast('⚠️ خطأ في الحذف');
   }
 }
 
 function loadTasksRealtime() {
   try {
-    const q = query(collection(db, 'tasks'), where('userId', '==', currentUserId));
+    const q = query(collection(db, 'tasks'), where('userId', '==', window.currentUserId));
     onSnapshot(q, (snapshot) => {
-      tasks = [];
+      window.tasks = [];
       snapshot.forEach((doc) => {
-        tasks.push({ id: doc.id, ...doc.data() });
+        window.tasks.push({ id: doc.id, ...doc.data() });
       });
-      renderTasks();
-      updateHeader();
+      window.renderTasks();
+      window.updateHeader();
     }, (error) => {
       console.error('خطأ في تحميل المهام:', error);
       loadLocalData();
@@ -485,13 +486,13 @@ function loadTasksRealtime() {
     loadLocalData();
   }
 }
-function renderTasks(){
+window.renderTasks = function(){
   const box=document.getElementById('taskList');const tk=todayKey();
-  let list=tasks.filter(t=>{
-    if(catFilter!=='all' && t.cat!==catFilter)return false;
-    if(taskFilter==='active')return !t.done;
-    if(taskFilter==='done')return t.done;
-    if(taskFilter==='today')return t.due===tk;
+  let list=window.tasks.filter(t=>{
+    if(window.catFilter!=='all' && t.cat!==window.catFilter)return false;
+    if(window.taskFilter==='active')return !t.done;
+    if(window.taskFilter==='done')return t.done;
+    if(window.taskFilter==='today')return t.due===tk;
     return true;
   });
   if(!list.length){box.innerHTML='<div class="empty">لا توجد مهام هنا 🎉</div>';return}
@@ -516,59 +517,59 @@ function renderTasks(){
 }
 
 /* ---------- HABITS ---------- */
-function openHabitModal(){
-  pickedIcon=ICONS[0];
-  document.getElementById('iconPick').innerHTML=ICONS.map(i=>`<span onclick="pickIcon(this,'${i}')" class="${i===pickedIcon?'sel':''}">${i}</span>`).join('');
+window.openHabitModal = function(){
+  window.pickedIcon = window.ICONS[0];
+  document.getElementById('iconPick').innerHTML = window.ICONS.map(i=>`<span onclick="window.pickIcon(this,'${i}')" class="${i===window.pickedIcon?'sel':''}">${i}</span>`).join('');
   document.getElementById('hName').value='';
   document.getElementById('habitModal').classList.add('on');
 }
-function closeHabitModal(){document.getElementById('habitModal').classList.remove('on')}
-function pickIcon(el,i){pickedIcon=i;document.querySelectorAll('#iconPick span').forEach(s=>s.classList.remove('sel'));el.classList.add('sel')}
+window.closeHabitModal = function(){document.getElementById('habitModal').classList.remove('on')}
+window.pickIcon = function(el,i){window.pickedIcon=i;document.querySelectorAll('#iconPick span').forEach(s=>s.classList.remove('sel'));el.classList.add('sel')}
 
-async function saveHabit(){
+window.saveHabit = async function(){
   const name=document.getElementById('hName').value.trim();
-  if(!name){toast('اكتب اسم العادة');return}
+  if(!name){window.toast('اكتب اسم العادة');return}
   try {
     const habit = {
-      userId: currentUserId,
+      userId: window.currentUserId,
       name,
-      icon: pickedIcon,
+      icon: window.pickedIcon,
       pts: +document.getElementById('hPoints').value,
       log: [],
       createdAt: new Date()
     };
     await addDoc(collection(db, 'habits'), habit);
-    closeHabitModal();
-    toast('🎯 تمت إضافة العادة');
+    window.closeHabitModal();
+    window.toast('🎯 تمت إضافة العادة');
   } catch(e) {
     console.error('خطأ في إضافة العادة:', e);
-    toast('⚠️ خطأ في الإضافة');
+    window.toast('⚠️ خطأ في الإضافة');
   }
 }
 
-async function delHabit(id){
+window.delHabit = async function(id){
   if(!confirm('حذف هذه العادة؟'))return;
   try {
     await deleteDoc(doc(db, 'habits', id));
   } catch(e) {
     console.error('خطأ في حذف العادة:', e);
-    toast('⚠️ خطأ في الحذف');
+    window.toast('⚠️ خطأ في الحذف');
   }
 }
 
-async function doHabit(id){
-  const h=habits.find(x=>x.id===id);if(!h)return;const tk=todayKey();
+window.doHabit = async function(id){
+  const h=window.habits.find(x=>x.id===id);if(!h)return;const tk=todayKey();
   try {
     const habitRef = doc(db, 'habits', id);
     const i=h.log.indexOf(tk);
     let newLog = [...h.log];
     if(i>=0){
       newLog.splice(i,1);
-      addScore(-h.pts);
+      window.addScore(-h.pts);
     } else {
       newLog.push(tk);
-      addScore(h.pts);
-      toast('🔥 +'+h.pts+' نقطة');
+      window.addScore(h.pts);
+      window.toast('🔥 +'+h.pts+' نقطة');
     }
     await updateDoc(habitRef, { log: newLog });
   } catch(e) {
@@ -578,14 +579,14 @@ async function doHabit(id){
 
 function loadHabitsRealtime() {
   try {
-    const q = query(collection(db, 'habits'), where('userId', '==', currentUserId));
+    const q = query(collection(db, 'habits'), where('userId', '==', window.currentUserId));
     onSnapshot(q, (snapshot) => {
-      habits = [];
+      window.habits = [];
       snapshot.forEach((doc) => {
-        habits.push({ id: doc.id, ...doc.data() });
+        window.habits.push({ id: doc.id, ...doc.data() });
       });
-      renderHabits();
-      updateHeader();
+      window.renderHabits();
+      window.updateHeader();
     }, (error) => {
       console.error('خطأ في تحميل العادات:', error);
       loadLocalData();
@@ -611,10 +612,10 @@ function last7(h){
   for(let i=6;i>=0;i--){const t=new Date();t.setDate(d.getDate()-i);arr.push(h.log.includes(t.toISOString().slice(0,10)))}
   return arr;
 }
-function renderHabits(){
+window.renderHabits = function(){
   const box=document.getElementById('habitList');const tk=todayKey();
-  if(!habits.length){box.innerHTML='<div class="empty">أضف أول عادة لك 🎯</div>';return}
-  box.innerHTML=habits.map(h=>{
+  if(!window.habits.length){box.innerHTML='<div class="empty">أضف أول عادة لك 🎯</div>';return}
+  box.innerHTML=window.habits.map(h=>{
     const done=h.log.includes(tk);const st=streak(h);
     const dots=last7(h).map(on=>`<div class="dot ${on?'on':''}"></div>`).join('');
     return `<div class="habit">
@@ -635,28 +636,28 @@ function renderHabits(){
 }
 
 /* ---------- HEADER + STATS ---------- */
-function updateHeader(){
-  document.getElementById('totalScore').textContent=totalScore();
-  const best=habits.length?Math.max(...habits.map(streak)):0;
+window.updateHeader = function(){
+  document.getElementById('totalScore').textContent=window.totalScore();
+  const best=window.habits.length?Math.max(...window.habits.map(streak)):0;
   document.getElementById('bestStreak').textContent=best;
   const tk=todayKey();
-  const td=tasks.filter(t=>t.done).length + habits.filter(h=>h.log.includes(tk)).length;
+  const td=window.tasks.filter(t=>t.done).length + window.habits.filter(h=>h.log.includes(tk)).length;
   document.getElementById('todayDone').textContent=td;
 }
 let weekChart,habitChart;
-function renderStats(){
-  document.getElementById('s-score').textContent=totalScore();
-  document.getElementById('s-tasks').textContent=tasks.filter(t=>t.done).length;
-  document.getElementById('s-habits').textContent=habits.length;
+window.renderStats = function(){
+  document.getElementById('s-score').textContent=window.totalScore();
+  document.getElementById('s-tasks').textContent=window.tasks.filter(t=>t.done).length;
+  document.getElementById('s-habits').textContent=window.habits.length;
   const tk=todayKey();
-  const doneToday=habits.filter(h=>h.log.includes(tk)).length;
-  const rate=habits.length?Math.round(doneToday/habits.length*100):0;
+  const doneToday=window.habits.filter(h=>h.log.includes(tk)).length;
+  const rate=window.habits.length?Math.round(doneToday/window.habits.length*100):0;
   document.getElementById('s-rate').textContent=rate+'%';
 
   // week chart
   const labels=[],data=[];const d=new Date();
   for(let i=6;i>=0;i--){const t=new Date();t.setDate(d.getDate()-i);const k=t.toISOString().slice(0,10);
-    labels.push(t.toLocaleDateString('ar-EG-u-nu-latn',{weekday:'short'}));data.push(scoreLog[k]||0)}
+    labels.push(t.toLocaleDateString('ar-EG-u-nu-latn',{weekday:'short'}));data.push(window.scoreLog[k]||0)}
   if(weekChart)weekChart.destroy();
   weekChart=new Chart(document.getElementById('weekChart'),{
     type:'bar',data:{labels,datasets:[{label:'نقاط',data,backgroundColor:'#6c8cff',borderRadius:6}]},
@@ -664,10 +665,10 @@ function renderStats(){
   });
   // habit streaks
   if(habitChart)habitChart.destroy();
-  if(habits.length){
+  if(window.habits.length){
     habitChart=new Chart(document.getElementById('habitChart'),{
-      type:'bar',data:{labels:habits.map(h=>h.icon+' '+h.name),
-        datasets:[{label:'أيام متتالية',data:habits.map(streak),backgroundColor:'#43d6a0',borderRadius:6}]},
+      type:'bar',data:{labels:window.habits.map(h=>h.icon+' '+h.name),
+        datasets:[{label:'أيام متتالية',data:window.habits.map(streak),backgroundColor:'#43d6a0',borderRadius:6}]},
       options:{indexAxis:'y',plugins:{legend:{display:false}},scales:{x:{beginAtZero:true,ticks:{color:'#9aa0b0'},grid:{color:'#2a2f3d'}},y:{ticks:{color:'#e8eaf0'},grid:{display:false}}}}
     });
   }
