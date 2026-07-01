@@ -276,19 +276,64 @@
 
 <div class="toast" id="toast"></div>
 
-<script>
-/* ---------- storage ---------- */
-const DB = {
-  load(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}},
-  save(k,v){localStorage.setItem(k,JSON.stringify(v))}
+<script type="module">
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.7.0/firebase-app.js';
+import { getFirestore, collection, getDocs, addDoc, updateDoc, deleteDoc, doc, onSnapshot, query, where } from 'https://www.gstatic.com/firebasejs/10.7.0/firebase-firestore.js';
+import { getAuth, signInAnonymously } from 'https://www.gstatic.com/firebasejs/10.7.0/firebase-auth.js';
+
+// إعدادات Firebase - استبدل بيانات مشروعك
+const firebaseConfig = {
+  apiKey: "YOUR_API_KEY",
+  authDomain: "YOUR_PROJECT_ID.firebaseapp.com",
+  projectId: "YOUR_PROJECT_ID",
+  storageBucket: "YOUR_PROJECT_ID.appspot.com",
+  messagingSenderId: "YOUR_MESSAGING_SENDER_ID",
+  appId: "YOUR_APP_ID"
 };
-let tasks   = DB.load('mt_tasks',[]);
-let habits  = DB.load('mt_habits',[]);
-let scoreLog= DB.load('mt_scorelog',{}); // {date: points}
-let taskFilter='all';
-let catFilter='all';
-const ICONS=['📖','🏃','💧','🧘','🥗','💤','✍️','🙏','🏋️','🎧','☕','🚭','🧹','💰','📱'];
-let pickedIcon=ICONS[0];
+
+const app = initializeApp(firebaseConfig);
+const db = getFirestore(app);
+const auth = getAuth(app);
+
+let currentUserId = null;
+let tasks = [];
+let habits = [];
+let scoreLog = {};
+let taskFilter = 'all';
+let catFilter = 'all';
+const ICONS = ['📖','🏃','💧','🧘','🥗','💤','✍️','🙏','🏋️','🎧','☕','🚭','🧹','💰','📱'];
+let pickedIcon = ICONS[0];
+
+// دالة مساعدة لتحميل من localStorage كاحتياطي
+const DB = {
+  load(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d } catch(e) { return d } },
+  save(k, v) { localStorage.setItem(k, JSON.stringify(v)) }
+};
+
+// تسجيل دخول مجهول وتحميل البيانات
+signInAnonymously(auth).then(userCredential => {
+  currentUserId = userCredential.user.uid;
+  initializeFirestore();
+}).catch(error => {
+  console.error('خطأ في المصادقة:', error);
+  toast('⚠️ خطأ في الاتصال. جاري استخدام البيانات المحلية');
+  loadLocalData();
+});
+
+function loadLocalData() {
+  tasks = DB.load('mt_tasks', []);
+  habits = DB.load('mt_habits', []);
+  scoreLog = DB.load('mt_scorelog', {});
+  renderTasks();
+  renderHabits();
+  updateHeader();
+}
+
+function initializeFirestore() {
+  loadTasksRealtime();
+  loadHabitsRealtime();
+  loadScoreLogRealtime();
+}
 
 const todayKey=()=>new Date().toISOString().slice(0,10);
 function fmtDate(d){return new Date(d).toLocaleDateString('ar-EG-u-nu-latn',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}
@@ -327,35 +372,119 @@ applyTheme(DB.load('mt_theme','dark'));
 function toast(msg){const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),1800)}
 
 /* ---------- score helpers ---------- */
-function addScore(pts){
-  const k=todayKey();scoreLog[k]=(scoreLog[k]||0)+pts;DB.save('mt_scorelog',scoreLog);
+async function addScore(pts){
+  const k = todayKey();
+  const newScore = (scoreLog[k]||0)+pts;
+  try {
+    const scoreRef = doc(db, 'scores', currentUserId);
+    scoreLog[k] = newScore;
+    await updateDoc(scoreRef, { [k]: newScore }).catch(() => {
+      return addDoc(collection(db, 'scores'), {
+        userId: currentUserId,
+        [k]: newScore
+      });
+    });
+  } catch(e) {
+    scoreLog[k] = newScore;
+    console.error('خطأ في تحديث النقاط:', e);
+  }
 }
 function totalScore(){return Object.values(scoreLog).reduce((a,b)=>a+b,0)}
 
+function loadScoreLogRealtime() {
+  try {
+    const scoreRef = doc(db, 'scores', currentUserId);
+    onSnapshot(scoreRef, (snapshot) => {
+      if(snapshot.exists()) {
+        const data = snapshot.data();
+        scoreLog = {};
+        Object.keys(data).forEach(key => {
+          if(key !== 'userId') {
+            scoreLog[key] = data[key];
+          }
+        });
+      }
+      updateHeader();
+    }, (error) => {
+      console.error('خطأ في تحميل النقاط:', error);
+    });
+  } catch(e) {
+    console.error('خطأ:', e);
+  }
+}
+
 /* ---------- TASKS ---------- */
-function addTask(){
-  const title=document.getElementById('taskTitle').value.trim();
-  if(!title){toast('اكتب عنوان المهمة');return}
-  tasks.unshift({
-    id:Date.now(),title,
-    prio:document.getElementById('taskPrio').value,
-    due:document.getElementById('taskDue').value,
-    cat:document.getElementById('taskCat').value,
-    done:false
-  });
-  DB.save('mt_tasks',tasks);
-  document.getElementById('taskTitle').value='';
-  document.getElementById('taskDue').value='';
-  renderTasks();updateHeader();toast('✅ تمت الإضافة');
+async function addTask() {
+  const title = document.getElementById('taskTitle').value.trim();
+  if(!title) { toast('اكتب عنوان المهمة'); return }
+  try {
+    const task = {
+      userId: currentUserId,
+      title,
+      prio: document.getElementById('taskPrio').value,
+      due: document.getElementById('taskDue').value,
+      cat: document.getElementById('taskCat').value,
+      done: false,
+      createdAt: new Date()
+    };
+    await addDoc(collection(db, 'tasks'), task);
+    document.getElementById('taskTitle').value = '';
+    document.getElementById('taskDue').value = '';
+    toast('✅ تمت الإضافة');
+  } catch(e) {
+    console.error('خطأ في إضافة المهمة:', e);
+    toast('⚠️ خطأ في الإضافة');
+  }
 }
-function toggleTask(id){
-  const t=tasks.find(x=>x.id===id);if(!t)return;
-  t.done=!t.done;
-  if(t.done){const p={high:15,mid:10,low:5}[t.prio];addScore(p);toast('⭐ +'+p+' نقطة')}
-  else{const p={high:15,mid:10,low:5}[t.prio];addScore(-p)}
-  DB.save('mt_tasks',tasks);renderTasks();updateHeader();
+
+async function toggleTask(id) {
+  try {
+    const taskRef = doc(db, 'tasks', id);
+    const task = tasks.find(x => x.id === id);
+    if(!task) return;
+    const newDone = !task.done;
+    await updateDoc(taskRef, { done: newDone });
+    if(newDone) {
+      const p = {high: 15, mid: 10, low: 5}[task.prio];
+      addScore(p);
+      toast('⭐ +' + p + ' نقطة');
+    } else {
+      const p = {high: 15, mid: 10, low: 5}[task.prio];
+      addScore(-p);
+    }
+  } catch(e) {
+    console.error('خطأ في تحديث المهمة:', e);
+  }
 }
-function delTask(id){tasks=tasks.filter(x=>x.id!==id);DB.save('mt_tasks',tasks);renderTasks();updateHeader()}
+
+async function delTask(id) {
+  try {
+    await deleteDoc(doc(db, 'tasks', id));
+  } catch(e) {
+    console.error('خطأ في حذف المهمة:', e);
+    toast('⚠️ خطأ في الحذف');
+  }
+}
+
+function loadTasksRealtime() {
+  try {
+    const q = query(collection(db, 'tasks'), where('userId', '==', currentUserId));
+    onSnapshot(q, (snapshot) => {
+      tasks = [];
+      snapshot.forEach((doc) => {
+        tasks.push({ id: doc.id, ...doc.data() });
+      });
+      renderTasks();
+      updateHeader();
+    }, (error) => {
+      console.error('خطأ في تحميل المهام:', error);
+      loadLocalData();
+    });
+  } catch(e) {
+    console.error('خطأ:', e);
+    loadLocalData();
+  }
+}
 function renderTasks(){
   const box=document.getElementById('taskList');const tk=todayKey();
   let list=tasks.filter(t=>{
@@ -395,19 +524,76 @@ function openHabitModal(){
 }
 function closeHabitModal(){document.getElementById('habitModal').classList.remove('on')}
 function pickIcon(el,i){pickedIcon=i;document.querySelectorAll('#iconPick span').forEach(s=>s.classList.remove('sel'));el.classList.add('sel')}
-function saveHabit(){
+
+async function saveHabit(){
   const name=document.getElementById('hName').value.trim();
   if(!name){toast('اكتب اسم العادة');return}
-  habits.push({id:Date.now(),name,icon:pickedIcon,pts:+document.getElementById('hPoints').value,log:[]});
-  DB.save('mt_habits',habits);closeHabitModal();renderHabits();updateHeader();toast('🎯 تمت إضافة العادة');
+  try {
+    const habit = {
+      userId: currentUserId,
+      name,
+      icon: pickedIcon,
+      pts: +document.getElementById('hPoints').value,
+      log: [],
+      createdAt: new Date()
+    };
+    await addDoc(collection(db, 'habits'), habit);
+    closeHabitModal();
+    toast('🎯 تمت إضافة العادة');
+  } catch(e) {
+    console.error('خطأ في إضافة العادة:', e);
+    toast('⚠️ خطأ في الإضافة');
+  }
 }
-function delHabit(id){if(!confirm('حذف هذه العادة؟'))return;habits=habits.filter(h=>h.id!==id);DB.save('mt_habits',habits);renderHabits();updateHeader()}
-function doHabit(id){
+
+async function delHabit(id){
+  if(!confirm('حذف هذه العادة؟'))return;
+  try {
+    await deleteDoc(doc(db, 'habits', id));
+  } catch(e) {
+    console.error('خطأ في حذف العادة:', e);
+    toast('⚠️ خطأ في الحذف');
+  }
+}
+
+async function doHabit(id){
   const h=habits.find(x=>x.id===id);if(!h)return;const tk=todayKey();
-  const i=h.log.indexOf(tk);
-  if(i>=0){h.log.splice(i,1);addScore(-h.pts)}
-  else{h.log.push(tk);addScore(h.pts);toast('🔥 +'+h.pts+' نقطة')}
-  DB.save('mt_habits',habits);renderHabits();updateHeader();
+  try {
+    const habitRef = doc(db, 'habits', id);
+    const i=h.log.indexOf(tk);
+    let newLog = [...h.log];
+    if(i>=0){
+      newLog.splice(i,1);
+      addScore(-h.pts);
+    } else {
+      newLog.push(tk);
+      addScore(h.pts);
+      toast('🔥 +'+h.pts+' نقطة');
+    }
+    await updateDoc(habitRef, { log: newLog });
+  } catch(e) {
+    console.error('خطأ في تحديث العادة:', e);
+  }
+}
+
+function loadHabitsRealtime() {
+  try {
+    const q = query(collection(db, 'habits'), where('userId', '==', currentUserId));
+    onSnapshot(q, (snapshot) => {
+      habits = [];
+      snapshot.forEach((doc) => {
+        habits.push({ id: doc.id, ...doc.data() });
+      });
+      renderHabits();
+      updateHeader();
+    }, (error) => {
+      console.error('خطأ في تحميل العادات:', error);
+      loadLocalData();
+    });
+  } catch(e) {
+    console.error('خطأ:', e);
+    loadLocalData();
+  }
 }
 function streak(h){
   let s=0;const d=new Date();
@@ -490,7 +676,8 @@ function renderStats(){
 function esc(s){return s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
 
 /* ---------- init ---------- */
-renderTasks();renderHabits();updateHeader();
+// سيتم استدعاء هذه الدوال عند تحميل البيانات من Firestore
+// renderTasks();renderHabits();updateHeader();
 </script>
 </body>
 </html>
